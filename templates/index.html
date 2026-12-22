@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Flaskr Polls</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #f6f7f9; color: #111; }
+    .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    input[type="text"], textarea { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 12px; border: 1px solid #ccc; border-radius: 6px; }
+    button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }
+    button.danger { background: #dc2626; }
+    button.secondary { background: #4b5563; }
+    .flash { padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; }
+    .flash.error { background: #fee2e2; color: #991b1b; }
+    .flash.success { background: #dcfce7; color: #166534; }
+    .poll { background: #f9fafb; border-left: 4px solid #2563eb; padding: 12px; border-radius: 6px; margin-top: 12px; }
+    .meta { color: #666; font-size: 13px; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row" style="justify-content: space-between;">
+      <strong>Flaskr Polls — лента публикаций с опросами</strong>
+      <form class="row" method="post" action="{{ url_for('login') }}">
+        <input type="text" name="nickname" value="{{ user }}" placeholder="Ваш никнейм" style="width: 180px; margin: 0;">
+        <button type="submit">Войти</button>
+      </form>
+    </div>
+  </div>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      {% for category, msg in messages %}
+        <div class="flash {{ category }}">{{ msg }}</div>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
+
+  {% if user %}
+    <div class="card">
+      <h3>Новая публикация (при необходимости — с опросом)</h3>
+      <form method="post" action="{{ url_for('create_post', user=user) }}">
+        <label>Заголовок публикации</label>
+        <input type="text" name="title" placeholder="Например: Выбор темы" required>
+
+        <label>Текст публикации</label>
+        <textarea name="body" rows="3" placeholder="Текст поста..." required></textarea>
+
+        <hr>
+        <label>Вопрос опроса (необязательно)</label>
+        <input type="text" name="poll_question" placeholder="Какой вариант?">
+
+        <label>Варианты ответа (от 2 до 4)</label>
+        <input type="text" name="options[]" placeholder="Вариант 1">
+        <input type="text" name="options[]" placeholder="Вариант 2">
+        <input type="text" name="options[]" placeholder="Вариант 3 (необязательно)">
+        <input type="text" name="options[]" placeholder="Вариант 4 (необязательно)">
+
+        <button type="submit">Опубликовать</button>
+      </form>
+    </div>
+  {% else %}
+    <div class="card">Укажите никнейм в шапке страницы, чтобы создавать публикации и голосовать.</div>
+  {% endif %}
+
+  {% if feed %}
+    {% for item in feed %}
+      {% set post = item.post %}
+      {% set poll = item.poll %}
+      <div class="card">
+        <h3 style="margin: 0 0 4px;">{{ post.title }}</h3>
+        <div class="meta">Автор: {{ post.author }} | Дата: {{ post.created_at }}</div>
+        <div>{{ post.body }}</div>
+
+        {% if poll %}
+          <div class="poll">
+            <strong>Опрос: {{ poll.question }}</strong>
+            <div class="meta">Всего голосов: {{ poll.total_votes }}</div>
+
+            {% if user and not poll.user_vote %}
+              <form method="post" action="{{ url_for('vote_poll', poll_id=poll.id, user=user) }}">
+                {% for opt in poll.options %}
+                  <div style="margin: 6px 0;">
+                    <label>
+                      <input type="radio" name="option_id" value="{{ opt.id }}">
+                      {{ opt.option_text }}
+                    </label>
+                  </div>
+                {% endfor %}
+                <button type="submit" style="margin-top: 8px;">Проголосовать</button>
+              </form>
+            {% else %}
+              {% for opt in poll.options %}
+                {% set pct = (opt.votes_count * 100 / poll.total_votes) if poll.total_votes else 0 %}
+                <div style="margin: 4px 0;">
+                  {{ opt.option_text }} — <strong>{{ opt.votes_count }}</strong> ({{ "%.1f"|format(pct) }}%)
+                  {% if poll.user_vote == opt.id %}[Ваш выбор]{% endif %}
+                </div>
+              {% endfor %}
+            {% endif %}
+
+            {% if poll.is_author %}
+              <div class="row" style="margin-top: 12px;">
+                <form method="post" action="{{ url_for('delete_poll', poll_id=poll.id, user=user) }}">
+                  <button type="submit" class="danger">Удалить опрос</button>
+                </form>
+              </div>
+              {% if not poll.can_edit %}
+                <div class="meta" style="margin-top: 6px;">Редактирование заблокировано, так как в опросе уже есть голоса.</div>
+              {% else %}
+                <details style="margin-top: 10px;">
+                  <summary class="meta">Редактировать опрос (пока нет голосов)</summary>
+                  <form method="post" action="{{ url_for('edit_poll', poll_id=poll.id, user=user) }}" style="margin-top: 8px;">
+                    <input type="text" name="question" value="{{ poll.question }}" required>
+                    {% for opt in poll.options %}
+                      <input type="text" name="options[]" value="{{ opt.option_text }}" required>
+                    {% endfor %}
+                    <input type="text" name="options[]" placeholder="Доп. вариант (необязательно)">
+                    <button type="submit" class="secondary">Сохранить опрос</button>
+                  </form>
+                </details>
+              {% endif %}
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="card">Публикаций пока нет.</div>
+  {% endif %}
+</body>
+</html>
